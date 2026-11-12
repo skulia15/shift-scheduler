@@ -1,11 +1,16 @@
 """HTTP API. Stateless: every request carries the whole Project."""
 
+import base64
+import os
+import secrets
 from datetime import date
+from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from .holidays import holidays_between
@@ -20,6 +25,27 @@ from .wishes import WishSuggestion, suggest_rules
 
 app = FastAPI(title="Shift Scheduler")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
+
+# Hosted copy: one shared password (any user name) via HTTP Basic auth. Unset locally.
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+
+
+def _password_ok(header: str) -> bool:
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic":
+        return False
+    try:
+        _, _, password = base64.b64decode(encoded).decode().partition(":")
+    except ValueError:
+        return False
+    return secrets.compare_digest(password.encode(), APP_PASSWORD.encode())
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    if APP_PASSWORD and not _password_ok(request.headers.get("authorization", "")):
+        return Response("Lykilorð vantar", status_code=401, headers={"WWW-Authenticate": 'Basic realm="Vaktaplan"'})
+    return await call_next(request)
 
 
 Lang = Literal["en", "is"]
@@ -89,3 +115,10 @@ def post_next_period(body: ValidateRequest) -> Project:
 @app.post("/api/validate")
 def post_validate(body: ValidateRequest, lang: Lang = "en") -> Evaluation:
     return evaluate(body.project, body.roster, lang)
+
+
+# Hosted copy: the built UI (scripts/deploy.sh copies frontend/dist here). Mounted last so
+# /api routes win. Absent in local dev, where Vite serves the UI.
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+if WEB_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
