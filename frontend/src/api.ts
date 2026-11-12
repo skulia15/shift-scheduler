@@ -1,4 +1,4 @@
-import type { Agreement, Assignment, Evaluation, ImportResult, Project, PublicHoliday, SolveResult, WishSuggestion, WorkbookImport } from './types'
+import type { Agreement, Assignment, Evaluation, HistoryImport, ImportResult, Project, PublicHoliday, SolveResult, WishSuggestion, WorkbookImport } from './types'
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/${path}`, {
@@ -47,6 +47,12 @@ export const api = {
     const form = new FormData()
     form.append('file', file)
     return upload<WorkbookImport>(`import/workbook?${q()}`, form)
+  },
+  importHistory: (project: Project, files: File[]) => {
+    const form = new FormData()
+    for (const f of files) form.append('files', f)
+    form.append('project', JSON.stringify(project))
+    return upload<HistoryImport>('import/history', form)
   },
   exportRoster: async (project: Project, roster: Assignment[]): Promise<Blob> => {
     const res = await fetch('/api/export/roster.xlsx', {

@@ -353,6 +353,22 @@ export interface WorkbookImport {
   warnings: string[]
 }
 
+export interface PeriodRead {
+  file: string
+  start: ISODate
+  end: ISODate
+  people: number
+  matched: number
+  unmatched: string[]
+}
+
+export interface HistoryImport {
+  project: Project
+  periods: PeriodRead[]
+  history_shifts: number
+  warnings: string[]
+}
+
 /** How the roster grid looks; kept per browser. */
 export interface ViewPrefs {
   /** Clock times (08:00 / 16:00) in the cells instead of codes. */

@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from .history import HistoryImport, import_history
 from .holidays import holidays_between
 from .periods import next_period
 from .models import Agreement, Evaluation, Project, PublicHoliday, RepairRequest, SolveResult, ValidateRequest
@@ -89,6 +90,17 @@ async def post_import_workbook(file: UploadFile = File(...), lang: Lang = "is") 
         return await run_in_threadpool(import_workbook, content, lang)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/api/import/history")
+async def post_import_history(files: list[UploadFile] = File(...), project: str = Form(...)) -> HistoryImport:
+    """Fairness totals and last week's shifts from the planner's earlier workbooks, matched by name."""
+    read = [(f.filename or "", await f.read()) for f in files]
+    try:
+        current = Project.model_validate_json(project)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return await run_in_threadpool(import_history, current, read)
 
 
 @app.post("/api/wishes/suggest")
