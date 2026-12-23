@@ -1,8 +1,11 @@
 """HTTP API. Stateless: every request carries the whole Project."""
 
 import base64
+import logging
 import os
+import resource
 import secrets
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -51,6 +54,19 @@ async def require_password(request: Request, call_next):
 
 Lang = Literal["en", "is"]
 
+log = logging.getLogger("uvicorn.error")
+
+
+def _log_solve(what: str, project: Project, roster_size: int, result: SolveResult | None = None) -> None:
+    """Counts only, never names or notes. The line before the solve is what is left if it is killed."""
+    size = f"staff={len(project.staff)} days={project.period.days} shift_types={len(project.shift_types)} custom_rules={len(project.custom_rules)} roster={roster_size} limit={project.solve_seconds}s"
+    if result is None:
+        log.warning("%s start %s", what, size)
+        return
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024 if sys.platform == "darwin" else 1024)
+    errors = sum(v.severity == "error" for v in result.violations)
+    log.warning("%s done %s status=%s errors=%d seconds=%s instance_peak_mb=%d", what, size, result.status, errors, result.solve_seconds, peak)
+
 
 @app.get("/api/sample")
 def get_sample(lang: Lang = "en") -> Project:
@@ -65,12 +81,18 @@ def get_holidays(start: date, days: int, agreement: Agreement = "sfv") -> list[P
 @app.post("/api/solve")
 async def post_solve(project: Project, lang: Lang = "en") -> SolveResult:
     # CP-SAT blocks for up to `solve_seconds`; keep the event loop free.
-    return await run_in_threadpool(solve, project, lang)
+    _log_solve("generate", project, 0)
+    result = await run_in_threadpool(solve, project, lang)
+    _log_solve("generate", project, 0, result)
+    return result
 
 
 @app.post("/api/repair")
 async def post_repair(body: RepairRequest, lang: Lang = "en") -> SolveResult:
-    return await run_in_threadpool(repair, body.project, body.roster, body.today, body.mode, lang)
+    _log_solve(body.mode, body.project, len(body.roster))
+    result = await run_in_threadpool(repair, body.project, body.roster, body.today, body.mode, lang)
+    _log_solve(body.mode, body.project, len(body.roster), result)
+    return result
 
 
 @app.post("/api/import/roster")

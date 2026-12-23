@@ -646,6 +646,27 @@ class _Model:
         ]
 
 
+def _workers() -> int:
+    """Every core: on a 74-person month the result is much better with more workers.
+
+    Each worker copies the model, so the hosted copy (Vercel, 2 GB) can't afford that: 8 workers
+    peak at 4-5 GB. Two peak near 1.2 GB; with one, neither generate nor repair gets anywhere."""
+    if os.environ.get("VERCEL"):
+        return 2
+    return max(8, min(16, os.cpu_count() or 8))
+
+
+def _time_limit(requested: float, repair: Repair | None, elapsed: float) -> float:
+    """Seconds for one solver run. The hosted copy has one slow core: building a 74-person month
+    finds nothing in 60 s there but a good roster in 140 s. A second (relaxed) run gets what is
+    left of 270 s, so the request ends before Vercel's 300 s cut-off."""
+    if not os.environ.get("VERCEL"):
+        return requested
+    if not (repair and repair.keep_unlocked):
+        requested *= 2.5
+    return min(requested, 140, max(10, 270 - elapsed))
+
+
 def _run(ctx: Context, relax: bool, seconds: float, repair: Repair | None = None) -> tuple[int, _Model, cp_model.CpSolver]:
     model = _Model(ctx, relax_coverage=relax, repair=repair)
     model.build()
@@ -657,10 +678,10 @@ def _run(ctx: Context, relax: bool, seconds: float, repair: Repair | None = None
             model.m.add_hint(var, int(base is not None and base.shift_id == ctx.shifts[t].id))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
-    # Every core: on a 74-person month the result is much better with more workers.
-    solver.parameters.num_workers = max(8, min(16, os.cpu_count() or 8))
+    solver.parameters.num_workers = _workers()
     solver.parameters.random_seed = 1
-    solver.parameters.repair_hint = True
+    # Not repair_hint: OR-Tools 9.15 at random aborts the whole process in it
+    # (MinimizeL1DistanceWithHint: "Check failed: heuristics.fixed_search != nullptr").
     status = solver.solve(model.m)
     return status, model, solver
 
@@ -706,13 +727,13 @@ def repair(project: Project, roster: list[Assignment], today: date, mode: str = 
 def _solve(project: Project, rep: Repair | None, lang: str = "en") -> SolveResult:
     started = time.monotonic()
     ctx = build_context(project)
-    status, model, solver = _run(ctx, relax=False, seconds=project.solve_seconds, repair=rep)
+    status, model, solver = _run(ctx, relax=False, seconds=_time_limit(project.solve_seconds, rep, 0), repair=rep)
     label, message = "optimal", "Optimal roster found."
     if status == cp_model.FEASIBLE:
         label, message = "feasible", "Good roster found within the time limit (may not be optimal)."
     elif status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         # Hard coverage cannot be met (or not proven in time): plan with gaps instead of nothing.
-        status, model, solver = _run(ctx, relax=True, seconds=project.solve_seconds, repair=rep)
+        status, model, solver = _run(ctx, relax=True, seconds=_time_limit(project.solve_seconds, rep, time.monotonic() - started), repair=rep)
         label = "relaxed"
         message = "Demand cannot be fully covered under the rules; roster shows the gaps as coverage errors."
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

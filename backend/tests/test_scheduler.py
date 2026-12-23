@@ -487,3 +487,24 @@ def test_mock_names_are_unique_and_skip_names_in_the_notes():
     names = mock_names(60, avoid={"anna"})
     assert len(set(names)) == 60
     assert not any(n.startswith("Anna ") for n in names)
+
+
+def test_hosted_copy_uses_few_workers(monkeypatch):
+    from app.solver import _workers
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    assert _workers() >= 8
+    monkeypatch.setenv("VERCEL", "1")
+    assert _workers() == 2
+
+
+def test_hosted_copy_solves_longer_but_within_the_request_limit(monkeypatch):
+    from app.solver import Repair, _time_limit
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    assert _time_limit(60, None, 0) == 60
+    monkeypatch.setenv("VERCEL", "1")
+    assert _time_limit(60, None, 0) == 140
+    assert _time_limit(20, None, 0) == 50
+    assert _time_limit(60, None, 150) == 120
+    assert _time_limit(60, Repair(base={}, today=0), 0) == 60
