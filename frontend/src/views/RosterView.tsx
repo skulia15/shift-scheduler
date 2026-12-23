@@ -9,7 +9,7 @@ import { describeRule } from '../rules'
 import { holidayNote } from '../holidayNotes'
 import { KINDS, shiftColor, shiftKind } from '../shiftColors'
 import { download } from '../store'
-import type { Assignment, Change, CoverageCell, Evaluation, HistoryImport, ISODate, ImportResult, LedgerEntry, Project, SolveResult, ViewPrefs, Violation, WishResult, WorkbookImport } from '../types'
+import type { Assignment, BuildTime, Change, CoverageCell, Evaluation, HistoryImport, ISODate, ImportResult, LedgerEntry, Project, SolveResult, ViewPrefs, Violation, WishResult, WorkbookImport } from '../types'
 import { ShiftDialog } from './ShiftDialog'
 
 interface Props {
@@ -85,6 +85,14 @@ export function RosterView(props: Props) {
       setImportError(String((e as Error).message ?? e))
     }
   }
+  const [buildTime, setBuildTime] = useState<BuildTime>({ factor: 1, max_seconds: 300 })
+  useEffect(() => {
+    // Only the wait shown depends on this; without it the unit's own search time is shown.
+    api.buildTime().then(setBuildTime).catch(() => {})
+  }, [])
+  const buildSeconds = (seconds: number) => Math.min(seconds * buildTime.factor, buildTime.max_seconds)
+  const duration = (seconds: number) =>
+    seconds < 90 ? t('{n} s', { n: Math.round(seconds) }) : t('{n} minutes', { n: i.num(Math.round(seconds / 30) / 2) })
   const gridRef = useRef<HTMLDivElement>(null)
   // "Unlock that cell and regenerate": regenerate once the unlocked roster has been saved.
   const [unlockThenRegenerate, setUnlockThenRegenerate] = useState(false)
@@ -255,9 +263,9 @@ export function RosterView(props: Props) {
   const status = ((): { tone: string; title: string; detail: string } => {
     if (busy) {
       const what = { generate: t('Generating the roster…'), repair: t('Repairing the roster…'), regenerate: t('Regenerating the roster…') }[busy]
-      return { tone: '', title: what, detail: t('This takes up to {n} s.', { n: project.solve_seconds }) }
+      return { tone: '', title: what, detail: t('This usually takes about {time}. Keep this tab open.', { time: duration(busy === 'repair' ? project.solve_seconds : buildSeconds(project.solve_seconds)) }) }
     }
-    if (!roster.length) return { tone: '', title: t('No roster yet'), detail: t('Press Generate roster, or import one from Excel.') }
+    if (!roster.length) return { tone: '', title: t('No roster yet'), detail: t('Press Generate roster, or start with New unit from Excel.') }
     if (solveInfo?.status === 'failed') return { tone: 'bad', title: t('No roster keeps every locked edit within the hard rules.'), detail: t('Unlock some edits and try again.') }
     const ran = solveSummary()
     if (errors.length) {
@@ -302,8 +310,11 @@ export function RosterView(props: Props) {
           {t('Undo')}
           {undoCount > 0 && <span className="count">{undoCount}</span>}
         </button>
-        <label className="btn" title={t('Read a roster from Excel or CSV: names down the side, days across the top')}>
-          {t('Import Excel')}
+        <button className="btn" onClick={() => workbookInput.current?.click()} title={t('Reads staff, shift times, staffing, wishes and the roster. Replaces the unit that is open.')}>
+          {t('New unit from Excel…')}
+        </button>
+        <label className="btn" title={t('Reads shifts for the people already in this unit: names down the side, days across the top')}>
+          {t('Import shifts only…')}
           <input
             type="file"
             accept=".xlsx,.xlsm,.csv,.txt"
@@ -394,7 +405,7 @@ export function RosterView(props: Props) {
               <select value={project.solve_seconds} onChange={(e) => setProject({ ...project, solve_seconds: Number(e.target.value) })}>
                 {[10, 20, 60].map((n) => (
                   <option key={n} value={n}>
-                    {n} s
+                    {duration(buildSeconds(n))}
                   </option>
                 ))}
               </select>
@@ -563,15 +574,6 @@ export function RosterView(props: Props) {
                     }}
                   >
                     {t('Start next period →')}
-                  </button>
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreOpen(false)
-                      workbookInput.current?.click()
-                    }}
-                  >
-                    {t('New unit from an Excel workbook…')}
                   </button>
                   <button
                     role="menuitem"

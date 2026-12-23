@@ -657,15 +657,21 @@ def _workers(repair: Repair | None) -> int:
     return max(8, min(16, os.cpu_count() or 8))
 
 
+def build_time_scale() -> tuple[float, float]:
+    """(factor, cap in seconds) from a unit's search time to how long generate and regenerate run."""
+    return (2.5, 140) if os.environ.get("VERCEL") else (1, 300)
+
+
 def _time_limit(requested: float, repair: Repair | None, elapsed: float) -> float:
     """Seconds for one solver run. The hosted copy has few, slow cores: building a 74-person month
     finds nothing in 60 s there but a good roster in 140 s. A second (relaxed) run gets what is
     left of 270 s, so the request ends before Vercel's 300 s cut-off."""
     if not os.environ.get("VERCEL"):
         return requested
+    factor, cap = build_time_scale()
     if not (repair and repair.keep_unlocked):
-        requested *= 2.5
-    return min(requested, 140, max(10, 270 - elapsed))
+        requested *= factor
+    return min(requested, cap, max(10, 270 - elapsed))
 
 
 def _run(ctx: Context, relax: bool, seconds: float, repair: Repair | None = None) -> tuple[int, _Model, cp_model.CpSolver]:

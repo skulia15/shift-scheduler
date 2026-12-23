@@ -500,12 +500,14 @@ def test_hosted_copy_uses_few_workers(monkeypatch):
 
 
 def test_hosted_copy_solves_longer_but_within_the_request_limit(monkeypatch):
-    from app.solver import Repair, _time_limit
+    from app.solver import Repair, _time_limit, build_time_scale
 
     monkeypatch.delenv("VERCEL", raising=False)
     assert _time_limit(60, None, 0) == 60
+    assert build_time_scale() == (1, 300)
     monkeypatch.setenv("VERCEL", "1")
     assert _time_limit(60, None, 0) == 140
+    assert build_time_scale() == (2.5, 140)
     assert _time_limit(20, None, 0) == 50
     assert _time_limit(60, None, 150) == 120
     assert _time_limit(60, Repair(base={}, today=0), 0) == 60

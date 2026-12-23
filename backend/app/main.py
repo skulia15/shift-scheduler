@@ -21,7 +21,7 @@ from .holidays import holidays_between
 from .periods import next_period
 from .models import Agreement, Evaluation, Project, PublicHoliday, RepairRequest, SolveResult, ValidateRequest
 from .sample import sample_project
-from .solver import repair, solve
+from .solver import build_time_scale, repair, solve
 from .spreadsheet import ImportResult, export_roster, import_roster
 from .workbook import WorkbookImport, import_workbook
 from .validator import evaluate
@@ -76,6 +76,13 @@ def get_sample(lang: Lang = "en") -> Project:
 @app.get("/api/holidays")
 def get_holidays(start: date, days: int, agreement: Agreement = "sfv") -> list[PublicHoliday]:
     return holidays_between(start, days, agreement)
+
+
+@app.get("/api/build-time")
+def get_build_time() -> dict[str, float]:
+    """How long generate and regenerate really run here, so the UI can say so."""
+    factor, cap = build_time_scale()
+    return {"factor": factor, "max_seconds": cap}
 
 
 @app.post("/api/solve")

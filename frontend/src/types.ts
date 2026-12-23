@@ -312,6 +312,12 @@ export interface Evaluation {
   wishes?: WishResult[]
 }
 
+/** How long generate and regenerate run on this server, relative to the unit's search time. */
+export interface BuildTime {
+  factor: number
+  max_seconds: number
+}
+
 export interface SolveResult extends Evaluation {
   status: 'optimal' | 'feasible' | 'relaxed' | 'failed'
   message: string
