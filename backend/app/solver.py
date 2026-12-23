@@ -646,18 +646,19 @@ class _Model:
         ]
 
 
-def _workers() -> int:
+def _workers(repair: Repair | None) -> int:
     """Every core: on a 74-person month the result is much better with more workers.
 
-    Each worker copies the model, so the hosted copy (Vercel, 2 GB) can't afford that: 8 workers
-    peak at 4-5 GB. Two peak near 1.2 GB; with one, neither generate nor repair gets anywhere."""
+    Each worker copies the model, so the hosted copy (Vercel "performance" size: 2 CPUs, 4 GB)
+    can't afford that. Measured there: four are best when a roster exists to start from (2.5 GB),
+    but from nothing four share the CPUs too thinly and three do better."""
     if os.environ.get("VERCEL"):
-        return 2
+        return 4 if repair else 3
     return max(8, min(16, os.cpu_count() or 8))
 
 
 def _time_limit(requested: float, repair: Repair | None, elapsed: float) -> float:
-    """Seconds for one solver run. The hosted copy has one slow core: building a 74-person month
+    """Seconds for one solver run. The hosted copy has few, slow cores: building a 74-person month
     finds nothing in 60 s there but a good roster in 140 s. A second (relaxed) run gets what is
     left of 270 s, so the request ends before Vercel's 300 s cut-off."""
     if not os.environ.get("VERCEL"):
@@ -678,7 +679,7 @@ def _run(ctx: Context, relax: bool, seconds: float, repair: Repair | None = None
             model.m.add_hint(var, int(base is not None and base.shift_id == ctx.shifts[t].id))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = seconds
-    solver.parameters.num_workers = _workers()
+    solver.parameters.num_workers = _workers(repair)
     solver.parameters.random_seed = 1
     # Not repair_hint: OR-Tools 9.15 at random aborts the whole process in it
     # (MinimizeL1DistanceWithHint: "Check failed: heuristics.fixed_search != nullptr").

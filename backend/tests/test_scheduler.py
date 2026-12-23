@@ -490,12 +490,13 @@ def test_mock_names_are_unique_and_skip_names_in_the_notes():
 
 
 def test_hosted_copy_uses_few_workers(monkeypatch):
-    from app.solver import _workers
+    from app.solver import Repair, _workers
 
     monkeypatch.delenv("VERCEL", raising=False)
-    assert _workers() >= 8
+    assert _workers(None) >= 8
     monkeypatch.setenv("VERCEL", "1")
-    assert _workers() == 2
+    assert _workers(None) == 3
+    assert _workers(Repair(base={}, today=0)) == 4
 
 
 def test_hosted_copy_solves_longer_but_within_the_request_limit(monkeypatch):
