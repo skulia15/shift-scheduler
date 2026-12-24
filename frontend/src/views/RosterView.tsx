@@ -9,7 +9,7 @@ import { describeRule } from '../rules'
 import { holidayNote } from '../holidayNotes'
 import { KINDS, shiftColor, shiftKind } from '../shiftColors'
 import { download } from '../store'
-import type { Assignment, Change, CoverageCell, Evaluation, ISODate, ImportResult, LedgerEntry, Project, SolveResult, ViewPrefs, Violation, WishResult, WorkbookImport } from '../types'
+import type { Assignment, BuildTime, Change, CoverageCell, Evaluation, HistoryImport, ISODate, ImportResult, LedgerEntry, Project, SolveResult, ViewPrefs, Violation, WishResult, WorkbookImport } from '../types'
 import { ShiftDialog } from './ShiftDialog'
 
 interface Props {
@@ -67,6 +67,16 @@ export function RosterView(props: Props) {
   const [importError, setImportError] = useState<string | null>(null)
   const [workbook, setWorkbook] = useState<WorkbookImport | null>(null)
   const workbookInput = useRef<HTMLInputElement>(null)
+  const [history, setHistory] = useState<HistoryImport | null>(null)
+  const historyInput = useRef<HTMLInputElement>(null)
+  const importHistory = async (files: File[]) => {
+    setImportError(null)
+    try {
+      setHistory(await api.importHistory(project, files))
+    } catch (e) {
+      setImportError(String((e as Error).message ?? e))
+    }
+  }
   const importWorkbook = async (file: File) => {
     setImportError(null)
     try {
@@ -75,6 +85,14 @@ export function RosterView(props: Props) {
       setImportError(String((e as Error).message ?? e))
     }
   }
+  const [buildTime, setBuildTime] = useState<BuildTime>({ factor: 1, max_seconds: 300 })
+  useEffect(() => {
+    // Only the wait shown depends on this; without it the unit's own search time is shown.
+    api.buildTime().then(setBuildTime).catch(() => {})
+  }, [])
+  const buildSeconds = (seconds: number) => Math.min(seconds * buildTime.factor, buildTime.max_seconds)
+  const duration = (seconds: number) =>
+    seconds < 90 ? t('{n} s', { n: Math.round(seconds) }) : t('{n} minutes', { n: i.num(Math.round(seconds / 30) / 2) })
   const gridRef = useRef<HTMLDivElement>(null)
   // "Unlock that cell and regenerate": regenerate once the unlocked roster has been saved.
   const [unlockThenRegenerate, setUnlockThenRegenerate] = useState(false)
@@ -245,9 +263,9 @@ export function RosterView(props: Props) {
   const status = ((): { tone: string; title: string; detail: string } => {
     if (busy) {
       const what = { generate: t('Generating the roster…'), repair: t('Repairing the roster…'), regenerate: t('Regenerating the roster…') }[busy]
-      return { tone: '', title: what, detail: t('This takes up to {n} s.', { n: project.solve_seconds }) }
+      return { tone: '', title: what, detail: t('This usually takes about {time}. Keep this tab open.', { time: duration(busy === 'repair' ? project.solve_seconds : buildSeconds(project.solve_seconds)) }) }
     }
-    if (!roster.length) return { tone: '', title: t('No roster yet'), detail: t('Press Generate roster, or import one from Excel.') }
+    if (!roster.length) return { tone: '', title: t('No roster yet'), detail: t('Press Generate roster, or start with New unit from Excel.') }
     if (solveInfo?.status === 'failed') return { tone: 'bad', title: t('No roster keeps every locked edit within the hard rules.'), detail: t('Unlock some edits and try again.') }
     const ran = solveSummary()
     if (errors.length) {
@@ -292,8 +310,11 @@ export function RosterView(props: Props) {
           {t('Undo')}
           {undoCount > 0 && <span className="count">{undoCount}</span>}
         </button>
-        <label className="btn" title={t('Read a roster from Excel or CSV: names down the side, days across the top')}>
-          {t('Import Excel')}
+        <button className="btn" onClick={() => workbookInput.current?.click()} title={t('Reads staff, shift times, staffing, wishes and the roster. Replaces the unit that is open.')}>
+          {t('New unit from Excel…')}
+        </button>
+        <label className="btn" title={t('Reads shifts for the people already in this unit: names down the side, days across the top')}>
+          {t('Import shifts only…')}
           <input
             type="file"
             accept=".xlsx,.xlsm,.csv,.txt"
@@ -384,7 +405,7 @@ export function RosterView(props: Props) {
               <select value={project.solve_seconds} onChange={(e) => setProject({ ...project, solve_seconds: Number(e.target.value) })}>
                 {[10, 20, 60].map((n) => (
                   <option key={n} value={n}>
-                    {n} s
+                    {duration(buildSeconds(n))}
                   </option>
                 ))}
               </select>
@@ -411,7 +432,29 @@ export function RosterView(props: Props) {
           if (f) importWorkbook(f)
         }}
       />
+      <input
+        ref={historyInput}
+        type="file"
+        accept=".xlsx,.xlsm"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])]
+          e.target.value = ''
+          if (files.length) importHistory(files)
+        }}
+      />
       {importError && <pre className="error-banner">{importError}</pre>}
+      {history && (
+        <HistoryCard
+          result={history}
+          onUse={() => {
+            setProject({ ...project, ledger: history.project.ledger, history: history.project.history })
+            setHistory(null)
+          }}
+          onClose={() => setHistory(null)}
+        />
+      )}
       {workbook && (
         <WorkbookCard
           result={workbook}
@@ -534,12 +577,13 @@ export function RosterView(props: Props) {
                   </button>
                   <button
                     role="menuitem"
+                    disabled={!project.staff.length}
                     onClick={() => {
                       setMoreOpen(false)
-                      workbookInput.current?.click()
+                      historyInput.current?.click()
                     }}
                   >
-                    {t('New unit from an Excel workbook…')}
+                    {t('Earlier periods from Excel…')}
                   </button>
                   <button
                     role="menuitem"
@@ -1487,6 +1531,74 @@ function WorkbookCard({ result, onUse, onClose }: { result: WorkbookImport; onUs
           {t('Cancel')}
         </button>
         <span className="muted small">{t('Replaces the current unit and roster. Save the current one to a file first if you want to keep it.')}</span>
+      </div>
+    </section>
+  )
+}
+
+function HistoryCard({ result, onUse, onClose }: { result: HistoryImport; onUse: () => void; onClose: () => void }) {
+  const i = useI18n()
+  const { t } = i
+  const unmatched = [...new Set(result.periods.flatMap((p) => p.unmatched))]
+  return (
+    <section className="card outlined no-print" aria-label={t('Earlier periods')}>
+      <div className="card-head">
+        <div>
+          <h2>{i.tn(result.periods.length, '{n} earlier period read', '{n} earlier periods read')}</h2>
+          <p className="hint">
+            {t('Weekends, nights, holiday shifts and overtime from these periods go into the fairness totals, so the next roster evens them out.')}
+          </p>
+        </div>
+        <button type="button" className="icon-btn close" aria-label={t('Close')} onClick={onClose}>
+          <CloseIcon size={18} />
+        </button>
+      </div>
+      {result.periods.length > 0 && (
+        <ul className="list">
+          {result.periods.map((p) => (
+            <li key={p.file + p.start}>
+              {p.unmatched.length ? <WarnDot size={16} /> : <CheckIcon />}
+              <span style={{ flex: '1 1 200px' }}>
+                {i.dayMonth(p.start)} – {i.dayMonth(p.end)} {p.end.slice(0, 4)}
+              </span>
+              <span className="muted small">
+                {p.file} · {t('{m} of {n} people matched', { m: p.matched, n: p.people })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unmatched.length > 0 && (
+        <div className="alert warning">
+          <AlertIcon />
+          <span>
+            <b>{t('Not in this unit (not counted):')}</b> {unmatched.join(', ')}. {t('Names must be written the same as under Setup.')}
+          </span>
+        </div>
+      )}
+      <p className="muted small" style={{ margin: 0 }}>
+        {result.history_shifts
+          ? i.tn(result.history_shifts, "{n} shift from last week carried over for the rest rules.", "{n} shifts from last week carried over for the rest rules.")
+          : t("No shifts from last week carried over.")}
+      </p>
+      {result.warnings.length > 0 && (
+        <details>
+          <summary className="muted">{i.tn(result.warnings.length, '{n} note on the import', '{n} notes on the import')}</summary>
+          <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+            {result.warnings.map((w, idx) => (
+              <li key={idx}>{w}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="row">
+        <button className="btn primary" disabled={!result.periods.length} onClick={onUse}>
+          {t('Use these totals')}
+        </button>
+        <button className="btn" onClick={onClose}>
+          {t('Cancel')}
+        </button>
+        <span className="muted small">{t('Replaces the current fairness totals. The roster is not changed.')}</span>
       </div>
     </section>
   )

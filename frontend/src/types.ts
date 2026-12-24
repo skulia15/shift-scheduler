@@ -312,6 +312,12 @@ export interface Evaluation {
   wishes?: WishResult[]
 }
 
+/** How long generate and regenerate run on this server, relative to the unit's search time. */
+export interface BuildTime {
+  factor: number
+  max_seconds: number
+}
+
 export interface SolveResult extends Evaluation {
   status: 'optimal' | 'feasible' | 'relaxed' | 'failed'
   message: string
@@ -350,6 +356,22 @@ export interface WorkbookImport {
   shift_types: number
   staffing: StaffingRead[]
   wishes: WishSuggestion[]
+  warnings: string[]
+}
+
+export interface PeriodRead {
+  file: string
+  start: ISODate
+  end: ISODate
+  people: number
+  matched: number
+  unmatched: string[]
+}
+
+export interface HistoryImport {
+  project: Project
+  periods: PeriodRead[]
+  history_shifts: number
   warnings: string[]
 }
 

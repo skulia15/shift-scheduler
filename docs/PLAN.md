@@ -91,7 +91,7 @@ MTP is the system of record for time tracking, day-off requests and shift swaps.
 generates and checks the roster: requests come in from MTP and the finished roster goes back to it.
 Built: Excel/CSV roster import (grid layout, auto-detected header, names or employee numbers, codes,
 times, areas, tasks) and Excel export (grid that re-imports, one-row-per-shift "Vaktir" sheet, rule
-check). Typical flow: Import Excel → Repair → Export Excel → MTP. Still needed for a direct MTP
+check). Typical flow: New unit from Excel → Repair → Export Excel → MTP. Still needed for a direct MTP
 connection: a sample MTP export and MTP's roster import format or API (ask MyTimePlan).
 Sample manager sheet: `docs/samples/manager-roster.xlsx`.
 

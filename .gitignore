@@ -11,3 +11,7 @@ dist/
 
 # Real unit data: kept locally, never committed
 private/
+
+# Built UI copied in for the hosted deploy
+backend/web/
+.vercel
